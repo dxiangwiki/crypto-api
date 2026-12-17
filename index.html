@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AES 加解密测试台</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --txt:#e6e8ee; --muted:#9aa3b2; --accent:#4c8dff; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--txt);
+         font-family: system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+         display:flex; justify-content:center; padding:32px 16px; }
+  main { width:100%; max-width:720px; display:flex; flex-direction:column; gap:20px; }
+  h1 { font-size:22px; margin:0; font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px;
+          padding:18px; display:flex; flex-direction:column; gap:12px; }
+  label { font-size:13px; color:var(--muted); }
+  input, textarea { width:100%; background:#10131a; color:var(--txt); border:1px solid var(--line);
+                    border-radius:8px; padding:10px 12px; font-size:14px; font-family:inherit; }
+  textarea { min-height:88px; resize:vertical; font-family: ui-monospace,Consolas,monospace; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 16px;
+           font-size:14px; cursor:pointer; }
+  button:hover { filter: brightness(1.1); }
+  button.ghost { background:transparent; color:var(--txt); border:1px solid var(--line); }
+  .hint { font-size:12px; color:var(--muted); }
+  .status { font-size:13px; min-height:20px; }
+  .status.ok { color:#3ddc97; }
+  .status.err { color:#ff6b6b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AES 加解密测试台</h1>
+
+  <section class="card">
+    <label for="base">接口地址</label>
+    <input id="base" spellcheck="false" />
+    <div class="row">
+      <button class="ghost" id="save">保存地址</button>
+      <span class="hint">地址会存在浏览器本地</span>
+    </div>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="card">
+    <label for="plain">明文</label>
+    <textarea id="plain">hello</textarea>
+    <div class="row">
+      <button id="btnEnc">加密 →</button>
+      <button class="ghost" id="btnCheck">连通性检查</button>
+    </div>
+    <label for="cipher">密文（hex）</label>
+    <textarea id="cipher" spellcheck="false" placeholder="输入要解密的内容"></textarea>
+    <div class="row">
+      <button id="btnDec">← 解密</button>
+      <button class="ghost" id="btnCopy">复制密文</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const BASE_KEY = 'crypto-api-base';
+const DEFAULT_BASE = 'https://crypto-api-uuluxombfz.cn-hangzhou.fcapp.run';
+const el = (id) => document.getElementById(id);
+
+el('base').value = localStorage.getItem(BASE_KEY) || DEFAULT_BASE;
+
+function apiBase() {
+  return el('base').value.trim().replace(/[/]+$/, '');
+}
+
+function setStatus(msg, type) {
+  const s = el('status');
+  s.textContent = msg;
+  s.className = 'status' + (type ? ' ' + type : '');
+}
+
+el('save').addEventListener('click', () => {
+  localStorage.setItem(BASE_KEY, apiBase());
+  setStatus('地址已保存', 'ok');
+});
+
+async function post(path, data) {
+  const res = await fetch(apiBase() + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: data })
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    throw new Error('返回不是 JSON，地址可能写错：' + text.slice(0, 60));
+  }
+  if (!res.ok) throw new Error(json.msg || ('HTTP ' + res.status));
+  return json.result;
+}
+
+el('btnEnc').addEventListener('click', async () => {
+  const v = el('plain').value;
+  if (!v) return setStatus('先输入明文', 'err');
+  setStatus('请求中…');
+  try {
+    el('cipher').value = await post('/encrypt', v);
+    setStatus('加密成功', 'ok');
+  } catch (e) {
+    setStatus('加密失败：' + e.message, 'err');
+  }
+});
+
+el('btnDec').addEventListener('click', async () => {
+  const v = el('cipher').value.trim();
+  if (!v) return setStatus('先输入密文', 'err');
+  setStatus('请求中…');
+  try {
+    el('plain').value = await post('/decrypt', v);
+    setStatus('解密成功', 'ok');
+  } catch (e) {
+    setStatus('解密失败：' + e.message, 'err');
+  }
+});
+
+el('btnCopy').addEventListener('click', async () => {
+  const v = el('cipher').value;
+  if (!v) return setStatus('还没有密文', 'err');
+  try {
+    await navigator.clipboard.writeText(v);
+    setStatus('已复制到剪贴板', 'ok');
+  } catch (e) {
+    el('cipher').select();
+    document.execCommand('copy');
+    setStatus('已复制到剪贴板', 'ok');
+  }
+});
+
+el('btnCheck').addEventListener('click', async () => {
+  setStatus('检查中…');
+  try {
+    const res = await fetch(apiBase() + '/', { method: 'GET' });
+    const t = (await res.text()).trim();
+    if (t === 'ok') setStatus('连通正常：根路径返回 ok', 'ok');
+    else setStatus('有响应但内容不对：' + t.slice(0, 60), 'err');
+  } catch (e) {
+    setStatus('连不上：' + e.message, 'err');
+  }
+});
+</script>
+</body>
+</html>
