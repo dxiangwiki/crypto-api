@@ -1,0 +1,12 @@
+{
+  "name": "crypto-api",
+  "version": "1.0.0",
+  "description": "AES-128-CBC 加解密 HTTP 接口，部署于阿里云函数计算 Web 函数",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2"
+  }
+}
